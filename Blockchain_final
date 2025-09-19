@@ -1,0 +1,148 @@
+import hashlib
+import time
+import json
+
+class Transaction:
+    def __init__(self, sender, receiver, amount):
+        self.sender = sender
+        self.receiver = receiver
+        self.amount = amount
+
+    def to_dict(self):
+        return {
+            "sender": self.sender,
+            "receiver": self.receiver,
+            "amount": self.amount
+        }
+
+class Block:
+    def __init__(self, index, transactions, previous_hash, timestamp, nonce=0):
+        self.index = index
+        self.transactions = transactions
+        self.previous_hash = previous_hash
+        self.timestamp = timestamp
+        self.nonce = nonce
+        self.hash = self.calculate_hash()
+
+    def calculate_hash(self):
+        block_string = json.dumps({
+            "index": self.index,
+            "transactions": [tx.to_dict() for tx in self.transactions],
+            "previous_hash": self.previous_hash,
+            "timestamp": self.timestamp,
+            "nonce": self.nonce
+        }, sort_keys=True).encode()
+        return hashlib.sha256(block_string).hexdigest()
+
+    def mine_block(self, difficulty):
+        while self.hash[:difficulty] != "0" * difficulty:
+            self.nonce += 1
+            self.hash = self.calculate_hash()
+
+class Blockchain:
+    def __init__(self):
+        self.chain = [self.create_genesis_block()]
+        self.difficulty = 3
+        self.pending_transactions = []
+        self.mining_reward = 50
+
+    def create_genesis_block(self):
+        return Block(0, [], "0", time.time())
+
+    def get_latest_block(self):
+        return self.chain[-1]
+
+    def add_transaction(self, sender, receiver, amount):
+        if sender != "SYSTEM":
+            balance = self.get_balance(sender)
+            if amount > balance:
+                print(f"❌ Transaction rejected: {sender} has insufficient balance ({balance}) for amount {amount}")
+                return False
+        tx = Transaction(sender, receiver, amount)
+        self.pending_transactions.append(tx)
+        print(f"✅ Transaction added: {sender} → {receiver}, Amount: {amount}")
+        return True
+
+    def mine_pending_transactions(self, miner_address):
+        # Ensure there is always at least the reward to mine
+        if not self.pending_transactions:
+            # Add reward transaction as the only one to be mined
+            self.pending_transactions.append(Transaction("SYSTEM", miner_address, self.mining_reward))
+
+        block = Block(
+            index=len(self.chain),
+            transactions=self.pending_transactions,
+            previous_hash=self.get_latest_block().hash,
+            timestamp=time.time()
+        )
+
+        print("⛏️ Mining block...")
+        block.mine_block(self.difficulty)
+        print(f"✅ Block mined: {block.hash}")
+        self.chain.append(block)
+
+        # Reward the miner again for the next block
+        self.pending_transactions = [Transaction("SYSTEM", miner_address, self.mining_reward)]
+
+    def get_balance(self, address):
+        balance = 0
+        for block in self.chain:
+            for tx in block.transactions:
+                if tx.sender == address:
+                    balance -= tx.amount
+                if tx.receiver == address:
+                    balance += tx.amount
+        return balance
+
+    def print_chain(self):
+        for block in self.chain:
+            print(f"\n🔗 Block #{block.index} | Hash: {block.hash[:20]}...")
+            for tx in block.transactions:
+                print(f"   {tx.sender} → {tx.receiver} : {tx.amount}")
+
+# -------------------- USER INPUT MENU --------------------
+
+def main():
+    mycoin = Blockchain()
+
+    while True:
+        print("\n=== BLOCKCHAIN MENU ===")
+        print("1. Add transaction")
+        print("2. Mine pending transactions")
+        print("3. Check balance")
+        print("4. View blockchain")
+        print("5. Exit")
+
+        choice = input("Select an option (1-5): ")
+
+        if choice == "1":
+            sender = input("Sender: ")
+            receiver = input("Receiver: ")
+            try:
+                amount = float(input("Amount: "))
+            except ValueError:
+                print("❌ Invalid amount.")
+                continue
+            mycoin.add_transaction(sender, receiver, amount)
+
+        elif choice == "2":
+            miner = input("Enter miner name/address: ")
+            mycoin.mine_pending_transactions(miner)
+
+        elif choice == "3":
+            address = input("Enter address to check balance: ")
+            balance = mycoin.get_balance(address)
+            print(f"💰 Balance of {address}: {balance}")
+
+        elif choice == "4":
+            mycoin.print_chain()
+
+        elif choice == "5":
+            print("👋 Exiting. Goodbye!")
+            break
+
+        else:
+            print("❌ Invalid option. Please choose 1–5.")
+
+if __name__ == "__main__":
+    main()
